@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dengue ML · Bahia</title>
+  <meta name="description" content="Demonstração acadêmica offline: incidência de dengue prevista 4 semanas à frente (XGBoost ampliado sem clima) comparada à persistência em municípios da Bahia, no período de teste histórico.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#painel">Pular para o gráfico</a>
+
+  <div id="app">
+    <header class="masthead">
+      <h1>Dengue ML <span>Bahia</span></h1>
+      <p class="status-tag">Dados históricos</p>
+    </header>
+
+    <div id="data-error" class="data-error" role="alert" hidden>
+      <h2>Dados não carregados</h2>
+      <p id="data-error-msg"></p>
+      <p>Confira se <code>data.js</code> está na mesma pasta que <code>index.html</code>.</p>
+    </div>
+
+    <main class="needs-data">
+      <section id="painel" class="panel" aria-labelledby="chart-title" tabindex="-1">
+        <div class="controls" role="group" aria-label="Filtros da série histórica">
+          <div class="field">
+            <label for="city-select">Município</label>
+            <select id="city-select"></select>
+          </div>
+          <div class="field">
+            <label for="year-select">Ano</label>
+            <select id="year-select"></select>
+          </div>
+          <div class="field">
+            <label for="week-range">Semana-alvo</label>
+            <div class="week-nav">
+              <button type="button" id="week-prev" class="icon-btn" aria-label="Semana anterior" aria-controls="chart">←</button>
+              <input type="range" id="week-range" min="0" max="0" step="1" value="0" aria-describedby="week-output">
+              <button type="button" id="week-next" class="icon-btn" aria-label="Próxima semana" aria-controls="chart">→</button>
+            </div>
+            <output id="week-output" class="week-output" for="week-range">—</output>
+          </div>
+        </div>
+
+        <div class="viz">
+          <figure class="chart-figure">
+            <figcaption class="chart-head">
+              <h2 id="chart-title">Série histórica</h2>
+              <p class="chart-sub">Casos por 100 mil habitantes · previsão a 4 semanas</p>
+            </figcaption>
+            <ul class="legend" aria-label="Legenda do gráfico">
+              <li>
+                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-obs"/><circle cx="24" cy="8" r="5" class="m-obs"/></svg>
+                <span>Observado · InfoDengue</span>
+              </li>
+              <li>
+                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-xgb"/><rect x="19" y="3" width="10" height="10" class="m-xgb"/></svg>
+                <span>XGBoost</span>
+              </li>
+              <li>
+                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-pers"/><polygon points="24,2 30,13 18,13" class="m-pers"/></svg>
+                <span>Persistência</span>
+              </li>
+              <li>
+                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><rect x="2" y="1" width="44" height="14" class="band"/><line x1="2" y1="1" x2="2" y2="15" class="band-edge"/><line x1="46" y1="1" x2="46" y2="15" class="sel-line"/></svg>
+                <span>Origem até o alvo</span>
+              </li>
+            </ul>
+            <div id="chart" class="chart" tabindex="0" role="group" aria-label="Gráfico da série histórica. Use as setas para mudar a semana selecionada." aria-describedby="chart-help"></div>
+            <p id="chart-help" class="hint">Clique ou toque no gráfico, ou use as setas do teclado.</p>
+          </figure>
+
+          <aside class="detail" aria-labelledby="detail-title">
+            <h2 id="detail-title" class="detail-title">Semana selecionada</h2>
+            <p class="unit-note">Casos por 100 mil habitantes</p>
+            <dl class="dates">
+              <div>
+                <dt>Semana de origem</dt>
+                <dd id="d-origin">—</dd>
+              </div>
+              <div>
+                <dt>Semana-alvo</dt>
+                <dd id="d-target">—</dd>
+              </div>
+            </dl>
+            <dl class="values">
+              <div class="value">
+                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6" class="m-obs"/></svg> Observado</dt>
+                <dd id="d-obs" class="num">—</dd>
+              </div>
+              <div class="value">
+                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2" y="2" width="12" height="12" class="m-xgb"/></svg> XGBoost</dt>
+                <dd id="d-pred" class="num">—</dd>
+              </div>
+              <div class="value">
+                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><polygon points="8,1 15,14 1,14" class="m-pers"/></svg> Persistência</dt>
+                <dd id="d-pers" class="num">—</dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
+
+        <p id="live" class="visually-hidden" aria-live="polite"></p>
+      </section>
+    </main>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,113 +1,202 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dengue ML · Bahia</title>
-  <meta name="description" content="Demonstração acadêmica offline: incidência de dengue prevista 4 semanas à frente (XGBoost ampliado sem clima) comparada à persistência em municípios da Bahia, no período de teste histórico.">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#edf2f8">
+<title>Dengue ML | Bahia</title>
+<meta name="description" content="Previsão da incidência semanal de dengue em 15 municípios da Bahia, com quatro semanas de antecedência: como o modelo funciona, demonstração e resultados da validação.">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#painel">Pular para o gráfico</a>
+<a class="pular" href="#demo">Pular para a demonstração</a>
 
-  <div id="app">
-    <header class="masthead">
-      <h1>Dengue ML <span>Bahia</span></h1>
-      <p class="status-tag">Dados históricos</p>
-    </header>
+<header class="nav vidro">
+  <a class="marca-linha" href="#inicio"><strong class="marca-nome">Dengue ML</strong><span class="selo" id="marca">Dados históricos</span></a>
+  <nav aria-label="Seções da página">
+    <ul>
+      <li><a href="#metodo">Como funciona</a></li>
+      <li><a href="#demo">Demonstração</a></li>
+      <li><a href="#validacao">Validação</a></li>
+    </ul>
+  </nav>
+</header>
 
-    <div id="data-error" class="data-error" role="alert" hidden>
-      <h2>Dados não carregados</h2>
-      <p id="data-error-msg"></p>
-      <p>Confira se <code>data.js</code> está na mesma pasta que <code>index.html</code>.</p>
+<main class="page" id="inicio">
+
+  <section class="hero" aria-labelledby="t-hero">
+    <div class="hero-texto">
+      <h1 id="t-hero"><span class="h1-solido">Dengue na Bahia,</span> <span class="h1-refrata">quatro semanas à frente</span></h1>
+      <p class="lede">Com registros do InfoDengue, um modelo XGBoost estima a incidência semanal de dengue em 15 municípios baianos. A previsão é expressa em casos por 100 mil habitantes.</p>
+      <p class="lede">O projeto investiga se uma previsão com um mês de antecedência poderia ajudar a organizar a vigilância e o atendimento. Explore como o modelo se saiu entre 2022 e 2026.</p>
+      <div class="acoes">
+        <a class="cta" href="#demo">Abrir a demonstração</a>
+        <a class="ancora" href="#metodo">Como a previsão funciona</a>
+      </div>
+      <dl class="fatos">
+        <div><dt>municípios baianos</dt><dd>15</dd></div>
+        <div><dt>de antecedência</dt><dd>4 semanas</dd></div>
+        <div><dt>previsões de validação</dt><dd>3.660</dd></div>
+      </dl>
     </div>
 
-    <main class="needs-data">
-      <section id="painel" class="panel" aria-labelledby="chart-title" tabindex="-1">
-        <div class="controls" role="group" aria-label="Filtros da série histórica">
-          <div class="field">
-            <label for="city-select">Município</label>
-            <select id="city-select"></select>
-          </div>
-          <div class="field">
-            <label for="year-select">Ano</label>
-            <select id="year-select"></select>
-          </div>
-          <div class="field">
-            <label for="week-range">Semana-alvo</label>
-            <div class="week-nav">
-              <button type="button" id="week-prev" class="icon-btn" aria-label="Semana anterior" aria-controls="chart">←</button>
-              <input type="range" id="week-range" min="0" max="0" step="1" value="0" aria-describedby="week-output">
-              <button type="button" id="week-next" class="icon-btn" aria-label="Próxima semana" aria-controls="chart">→</button>
-            </div>
-            <output id="week-output" class="week-output" for="week-range">—</output>
-          </div>
-        </div>
+    <div class="hero-visual">
+      <figure class="previa vidro">
+        <figcaption class="previa-topo">
+          <strong>Prévia do gráfico</strong>
+          <span>Dados ilustrativos</span>
+        </figcaption>
+        <canvas id="heroPlot" role="img" aria-label="Três curvas semanais ilustrativas. A faixa sombreada marca as quatro semanas até o ponto selecionado.">Exemplo de comparação entre o valor observado, a previsão do XGBoost e a persistência.</canvas>
+        <ul class="legenda" aria-label="Legenda da prévia">
+          <li><i class="ln obs" aria-hidden="true"></i>Observado</li>
+          <li><i class="ln xgb" aria-hidden="true"></i>XGBoost</li>
+          <li><i class="ln per" aria-hidden="true"></i>Persistência</li>
+        </ul>
+      </figure>
+    </div>
+  </section>
 
-        <div class="viz">
-          <figure class="chart-figure">
-            <figcaption class="chart-head">
-              <h2 id="chart-title">Série histórica</h2>
-              <p class="chart-sub">Casos por 100 mil habitantes · previsão a 4 semanas</p>
-            </figcaption>
-            <ul class="legend" aria-label="Legenda do gráfico">
-              <li>
-                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-obs"/><circle cx="24" cy="8" r="5" class="m-obs"/></svg>
-                <span>Observado · InfoDengue</span>
-              </li>
-              <li>
-                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-xgb"/><rect x="19" y="3" width="10" height="10" class="m-xgb"/></svg>
-                <span>XGBoost</span>
-              </li>
-              <li>
-                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8H46" class="s-pers"/><polygon points="24,2 30,13 18,13" class="m-pers"/></svg>
-                <span>Persistência</span>
-              </li>
-              <li>
-                <svg class="key" viewBox="0 0 48 16" aria-hidden="true" focusable="false"><rect x="2" y="1" width="44" height="14" class="band"/><line x1="2" y1="1" x2="2" y2="15" class="band-edge"/><line x1="46" y1="1" x2="46" y2="15" class="sel-line"/></svg>
-                <span>Origem até o alvo</span>
-              </li>
+  <section class="bloco metodo" id="metodo" aria-labelledby="t-metodo">
+    <div class="metodo-grade">
+      <div class="metodo-intro">
+        <h2 id="t-metodo" class="titulo-sec">Como a previsão funciona</h2>
+        <p class="intro-sec">Chama-se semana-base o ponto de partida. O modelo usa dados dessa semana e das anteriores para estimar a incidência da semana-alvo, quatro semanas depois.</p>
+        <figure class="regua vidro">
+          <ol class="regua-semanas" aria-label="Semanas entre a base e o alvo da previsão">
+            <li class="r-base"><b>t</b><span>semana-base</span></li>
+            <li><b>t+1</b></li>
+            <li><b>t+2</b></li>
+            <li><b>t+3</b></li>
+            <li class="r-alvo"><b>t+4</b><span>semana-alvo</span></li>
+          </ol>
+          <figcaption>A semana-alvo é o ponto em que a previsão e o valor observado são comparados.</figcaption>
+        </figure>
+      </div>
+
+      <ol class="passos">
+        <li>
+          <h3>Dados semanais de cada município</h3>
+          <p>O InfoDengue publica os casos estimados por semana em cada município. Convertidos em incidência por 100 mil habitantes, eles permitem comparar cidades de tamanhos diferentes.</p>
+        </li>
+        <li>
+          <h3>Um único modelo para as 15 cidades</h3>
+          <p>O XGBoost foi treinado com os dados das 15 cidades entre 2015 e 2021. O modelo demonstrado usa incidência recente, indicadores epidemiológicos, município e calendário.</p>
+        </li>
+        <li>
+          <h3>Da semana-base à previsão t+4</h3>
+          <p>O modelo combina os padrões aprendidos para estimar a incidência na semana-alvo. A persistência serve de referência ao repetir a incidência da semana-base.</p>
+        </li>
+        <li>
+          <h3>Comparação com o que aconteceu</h3>
+          <p>As duas previsões são comparadas com a incidência observada na semana-alvo, calculada a partir dos casos estimados pelo InfoDengue.</p>
+        </li>
+        <li>
+          <h3>Avaliação em semanas fora do treino</h3>
+          <p>As semanas-alvo de 30/01/2022 a 27/09/2026 não entraram no treino. São 3.660 previsões ao todo.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="bloco demo" id="demo" aria-labelledby="t-demo">
+    <div class="sec-cab">
+      <h2 id="t-demo" class="titulo-sec">Explore as previsões semana a semana</h2>
+      <p class="intro-sec">Escolha o município e o ano. Percorra as semanas para comparar o valor observado, a previsão feita quatro semanas antes e a persistência.</p>
+    </div>
+
+    <p id="erro" class="erro" role="alert" hidden></p>
+    <noscript><p class="erro">A demonstração precisa de JavaScript. Ative-o no navegador e recarregue a página.</p></noscript>
+
+    <section id="painel" class="painel vidro" aria-label="Demonstração" hidden>
+      <div class="filtros" role="group" aria-label="Filtros">
+        <label>Município<select id="fCidade"></select></label>
+        <label>Ano<select id="fAno"></select></label>
+      </div>
+
+      <div class="analise">
+        <figure class="grafico">
+          <figcaption>
+            <span class="cab">
+              <span id="titulo" class="titulo"></span>
+              <span class="unidade">Incidência semanal de dengue por 100 mil habitantes</span>
+            </span>
+            <ul class="legenda" aria-label="Legenda do gráfico">
+              <li><i class="ln obs" aria-hidden="true"></i>Observado</li>
+              <li><i class="ln xgb" aria-hidden="true"></i>XGBoost</li>
+              <li><i class="ln per" aria-hidden="true"></i>Persistência</li>
             </ul>
-            <div id="chart" class="chart" tabindex="0" role="group" aria-label="Gráfico da série histórica. Use as setas para mudar a semana selecionada." aria-describedby="chart-help"></div>
-            <p id="chart-help" class="hint">Clique ou toque no gráfico, ou use as setas do teclado.</p>
-          </figure>
+          </figcaption>
+          <canvas id="plot" tabindex="0" role="slider" aria-label="Semana-alvo no gráfico" aria-describedby="dica-plot"></canvas>
+          <div class="controle-semana" role="group" aria-label="Navegação por semana">
+            <div class="controle-semana-topo">
+              <div class="semana-atual">
+                <label for="fSemana">Semana-alvo</label>
+                <time id="semanaAtual"></time>
+              </div>
+              <div class="passos-semana">
+                <button type="button" id="semanaAnterior">Semana anterior</button>
+                <button type="button" id="semanaProxima">Próxima semana</button>
+              </div>
+            </div>
+            <input id="fSemana" type="range" min="1" max="1" step="1" value="1" aria-describedby="dica-plot">
+            <div class="limites-semana" aria-hidden="true">
+              <span id="primeiraSemana"></span>
+              <span id="ultimaSemana"></span>
+            </div>
+          </div>
+          <p class="dica" id="dica-plot">Arraste a linha do tempo ou selecione um ponto no gráfico.</p>
+        </figure>
 
-          <aside class="detail" aria-labelledby="detail-title">
-            <h2 id="detail-title" class="detail-title">Semana selecionada</h2>
-            <p class="unit-note">Casos por 100 mil habitantes</p>
-            <dl class="dates">
-              <div>
-                <dt>Semana de origem</dt>
-                <dd id="d-origin">—</dd>
-              </div>
-              <div>
-                <dt>Semana-alvo</dt>
-                <dd id="d-target">—</dd>
-              </div>
-            </dl>
-            <dl class="values">
-              <div class="value">
-                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6" class="m-obs"/></svg> Observado</dt>
-                <dd id="d-obs" class="num">—</dd>
-              </div>
-              <div class="value">
-                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2" y="2" width="12" height="12" class="m-xgb"/></svg> XGBoost</dt>
-                <dd id="d-pred" class="num">—</dd>
-              </div>
-              <div class="value">
-                <dt><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><polygon points="8,1 15,14 1,14" class="m-pers"/></svg> Persistência</dt>
-                <dd id="d-pers" class="num">—</dd>
-              </div>
-            </dl>
-          </aside>
+        <div class="lateral" role="group" aria-label="Semana selecionada">
+          <div class="horizonte" role="group" aria-label="Horizonte da previsão">
+            <p class="marco base"><span class="rot">Semana-base</span><time id="dBase"></time><span class="nota">referência da previsão</span></p>
+            <p class="passo"><span id="dPasso"></span></p>
+            <p class="marco alvo"><span class="rot">Semana-alvo</span><time id="dAlvo"></time><span class="nota">data da comparação</span></p>
+          </div>
+
+          <section class="valores" aria-labelledby="t-valores">
+            <h3 id="t-valores">Na semana-alvo, por 100 mil hab.</h3>
+            <div aria-live="polite">
+              <div class="serie obs"><h4>Observado</h4><p class="val" id="vObs"></p><p class="nota">incidência estimada pelo InfoDengue</p></div>
+              <div class="serie xgb"><h4>Previsão XGBoost</h4><p class="val" id="vXgb"></p><p class="nota" id="eXgb"></p></div>
+              <div class="serie per"><h4>Persistência</h4><p class="val" id="vPer"></p><p class="nota" id="ePer"></p></div>
+            </div>
+          </section>
         </div>
+      </div>
+    </section>
+  </section>
 
-        <p id="live" class="visually-hidden" aria-live="polite"></p>
-      </section>
-    </main>
-  </div>
+  <section class="bloco validacao" id="validacao" aria-labelledby="t-validacao">
+    <div class="val-grade">
+      <div class="val-texto">
+        <h2 id="t-validacao" class="titulo-sec">O que a validação mostrou</h2>
+        <p class="intro-sec">Em média, o XGBoost chegou mais perto da incidência observada do que a persistência, que usa o valor da semana-base como previsão. A melhora foi pequena, de cerca de 4% no erro médio.</p>
+      </div>
 
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+      <figure class="comparacao vidro">
+        <figcaption>Erro absoluto médio (MAE) em casos por 100 mil habitantes. Valores menores indicam previsões mais próximas do observado.</figcaption>
+        <dl class="barras">
+          <div class="barra xgb"><dt>XGBoost</dt><dd><span class="traco" aria-hidden="true"></span><data value="11.17">11,17</data></dd></div>
+          <div class="barra per"><dt>Persistência</dt><dd><span class="traco" aria-hidden="true"></span><data value="11.65">11,65</data></dd></div>
+        </dl>
+      </figure>
+    </div>
+
+    <ul class="ressalvas">
+      <li>A comparação reúne 3.660 previsões para semanas de 2022 a 2026, após o período de treinamento.</li>
+      <li>No pico de Vitória da Conquista, na semana de 31/03/2024, o modelo previu 555,8 casos por 100 mil habitantes. A incidência observada chegou a 1.044,3.</li>
+    </ul>
+
+    <details class="mais">
+      <summary>O que significa o erro absoluto médio?</summary>
+      <p>Para cada previsão, mede-se a distância até o valor observado. Por exemplo, prever 20 quando o observado é 30 dá um erro de 10 casos por 100 mil habitantes. O MAE é a média dessas distâncias.</p>
+    </details>
+  </section>
+</main>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

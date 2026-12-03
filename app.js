@@ -1,622 +1,319 @@
-/* Dengue ML · Bahia — demonstração offline da validação histórica t+4.
-   Consome window.DENGUE_DATA (data.js). Sem dependências e sem requisições. */
-(function () {
-  'use strict';
-
-  var DAY_MS = 86400000;
-  var HORIZON_DAYS = 28;
-  var HALF_WEEK_MS = 3.5 * DAY_MS;
-  var PAGE_STEP = 4;
-  var EXPECTED_CITIES = 15;
-  var EXPECTED_WEEKS = 244;
-  var SVG_NS = 'http://www.w3.org/2000/svg';
-  var MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-  var DEFAULT_CITY_KEY = 'vitoria da conquista';
-  var DEFAULT_CITY_CODE_PREFIX = '293330';
-  var DEFAULT_YEAR = 2024;
-
-  var nf2 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  var nfAxis = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
-
-  var state = {
-    data: null,
-    cityIdx: 0,
-    year: 'all',
-    rows: [],
-    sel: 0,
-    scale: null,
-    dragging: false
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const theme = getComputedStyle(document.documentElement);
+  const color = (name, fallback) => theme.getPropertyValue(`--chart-${name}`).trim() || fallback;
+  const C = {
+    obs: color("obs", "#075f79"),
+    xgb: color("xgb", "#5948ba"),
+    per: color("per", "#5b6986"),
+    grid: color("grid", "#dce4f2"),
+    zero: color("zero", "#9baac4"),
+    tx: color("text", "#435776"),
+    sel: color("select", "#3968ad"),
+    bg: color("bg", "#f1f6ff"),
+    horizon: color("horizon", "rgba(69, 115, 203, 0.12)")
   };
-  var els = {};
-  var announceTimer = 0;
-  var drawFrame = 0;
+  const num = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const tk = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+  const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
+  const diaCurto = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", day: "2-digit", month: "short" });
+  const mes = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", month: "short" });
+  const inicio = { municipio: "Vitória da Conquista", ano: 2024, alvo: Date.UTC(2024, 2, 31) };
+  const fmt = v => Number.isFinite(v) ? num.format(v) : "—";
+  const dif = v => Number.isFinite(v) ? (v > 0 ? "+" : "") + num.format(v) : "—";
+  const ts = iso => Date.parse(String(iso).slice(0, 10)); // "AAAA-MM-DD" é interpretado em UTC
+  const fData = iso => dia.format(ts(iso));
+  const n = v => typeof v === "number" ? v : NaN; // null/ausente vira "—", nunca 0
 
-  /* ---------- utilitários ---------- */
+  observarExemplo();
 
-  function byId(id) { return document.getElementById(id); }
-  function pad2(n) { return (n < 10 ? '0' : '') + n; }
-  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  const D = globalThis.DENGUE_DATA;
+  const cities = (D && Array.isArray(D.cities) ? D.cities : [])
+    .map(c => ({
+      name: String((c && c.name) || ""),
+      rows: (c && Array.isArray(c.rows) ? c.rows : [])
+        .filter(r => Array.isArray(r) && r.length >= 5 && !isNaN(ts(r[0])) && !isNaN(ts(r[1])))
+        .map(r => ({ base: String(r[0]), alvo: String(r[1]), t: ts(r[1]), ano: new Date(ts(r[1])).getUTCFullYear(), obs: n(r[2]), xgb: n(r[3]), per: n(r[4]) }))
+        .sort((a, b) => a.t - b.t)
+    }))
+    .filter(c => c.name && c.rows.length);
 
-  function toNum(v) {
-    return isNum(v) ? v : NaN;
+  if (!cities.length) {
+    $("erro").textContent = "Dados não carregados: o arquivo data.js está ausente ou não contém registros válidos no formato esperado. Coloque data.js na mesma pasta de index.html e recarregue a página.";
+    $("erro").hidden = false;
+    return;
   }
 
-  // Interpreta "YYYY-MM-DD" como meia-noite UTC (nunca no fuso local).
-  function parseIsoUtc(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s == null ? '' : s).trim());
-    if (!m) return NaN;
-    var y = +m[1], mo = +m[2] - 1, d = +m[3];
-    var t = Date.UTC(y, mo, d);
-    var chk = new Date(t);
-    if (chk.getUTCFullYear() !== y || chk.getUTCMonth() !== mo || chk.getUTCDate() !== d) return NaN;
-    return t;
+  const plot = $("plot"), fCidade = $("fCidade"), fAno = $("fAno"), fSemana = $("fSemana");
+  const semanaAtual = $("semanaAtual"), semanaAnterior = $("semanaAnterior"), semanaProxima = $("semanaProxima");
+  const st = { c: 0, ano: 0, i: 0 };
+  let xOf = () => 0, optKey = "";
+  const anos = c => [...new Set(cities[c].rows.map(r => r.ano))];
+  const serie = () => cities[st.c].rows.filter(r => r.ano === st.ano);
+  const opts = (sel, items) => sel.replaceChildren(...items.map(([v, txt]) => new Option(txt, v)));
+
+  const todosAnos = cities.flatMap(c => anos(cities.indexOf(c)));
+  $("marca").textContent = `Dados históricos · semanas-alvo ${Math.min(...todosAnos)}–${Math.max(...todosAnos)}`;
+  opts(fCidade, cities.map((c, k) => [k, c.name]));
+
+  function setSel(c, ano, alvoT) {
+    st.c = c;
+    const as = anos(c);
+    st.ano = as.includes(ano) ? ano : as[as.length - 1];
+    const s = serie();
+    st.i = s.reduce((b, r, k) => Math.abs(r.t - alvoT) < Math.abs(s[b].t - alvoT) ? k : b, 0);
+    render();
   }
 
-  function fmtDate(t) {
-    if (!isFinite(t)) return '—';
-    var d = new Date(t);
-    return pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear();
-  }
-
-  function utcYear(t) { return new Date(t).getUTCFullYear(); }
-  function fmtNum(v) { return isNum(v) ? nf2.format(v) : '—'; }
-  function normKey(s) {
-    var str = String(s == null ? '' : s);
-    if (str.normalize) str = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return str.toLowerCase().replace(/\s+/g, ' ').trim();
-  }
-
-  function addOption(select, value, label) {
-    var option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    select.appendChild(option);
-  }
-
-  function svgEl(name, attrs, parent) {
-    var n = document.createElementNS(SVG_NS, name);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+  function render() {
+    const s = serie(), r = s[st.i];
+    const key = st.c + "|" + st.ano;
+    if (key !== optKey) { // só reconstrói opções quando cidade/ano mudam (não atrapalha navegação por teclado)
+      opts(fAno, anos(st.c).map(a => [a, a]));
+      fSemana.max = s.length;
+      fSemana.disabled = s.length < 2;
+      $("primeiraSemana").textContent = diaCurto.format(s[0].t);
+      $("ultimaSemana").textContent = s.length > 1 ? diaCurto.format(s.at(-1).t) : "";
+      optKey = key;
     }
-    if (parent) parent.appendChild(n);
-    return n;
+    fCidade.value = st.c;
+    fAno.value = st.ano;
+    fSemana.value = st.i + 1;
+    fSemana.setAttribute("aria-valuetext", `${fData(r.alvo)}, semana ${st.i + 1} de ${s.length}`);
+    semanaAtual.textContent = fData(r.alvo);
+    semanaAtual.dateTime = r.alvo.slice(0, 10);
+    semanaAnterior.disabled = st.i === 0;
+    semanaProxima.disabled = st.i === s.length - 1;
+
+    $("dBase").textContent = fData(r.base); $("dBase").dateTime = r.base.slice(0, 10);
+    $("dAlvo").textContent = fData(r.alvo); $("dAlvo").dateTime = r.alvo.slice(0, 10);
+    $("dPasso").textContent = `+${Math.round((r.t - ts(r.base)) / 6048e5)} semanas`;
+    $("vObs").textContent = fmt(r.obs);
+    $("vXgb").textContent = fmt(r.xgb);
+    $("vPer").textContent = fmt(r.per);
+    $("eXgb").textContent = "diferença para o observado: " + dif(r.xgb - r.obs);
+    $("ePer").textContent = `repete ${fData(r.base)} · diferença: ${dif(r.per - r.obs)}`;
+    $("titulo").textContent = `${cities[st.c].name} · ${st.ano}`;
+
+    plot.setAttribute("aria-valuemin", 1);
+    plot.setAttribute("aria-valuemax", s.length);
+    plot.setAttribute("aria-valuenow", st.i + 1);
+    plot.setAttribute("aria-valuetext", `Alvo ${fData(r.alvo)}, base ${fData(r.base)}: observado ${fmt(r.obs)}, XGBoost ${fmt(r.xgb)}, persistência ${fmt(r.per)}`);
+    draw();
   }
 
-  function svgText(parent, x, y, str, cls, anchor) {
-    var t = svgEl('text', { x: x, y: y, 'class': cls, 'text-anchor': anchor || 'start' }, parent);
-    t.textContent = str;
-    return t;
+  function nice(x) {
+    const p = 10 ** Math.floor(Math.log10(x)), m = x / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
   }
 
-  /* ---------- dados ---------- */
+  function observarExemplo() {
+    const canvas = $("heroPlot");
+    const ctx = canvas?.getContext("2d");
+    if (!ctx) return;
 
-  function normalizeData(raw) {
-    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.cities) || raw.cities.length === 0) {
-      throw new Error('window.DENGUE_DATA ausente ou sem municípios. Verifique se data.js está na mesma pasta e é carregado antes de app.js.');
-    }
+    const antecedencia = 4;
+    const selecionada = 5;
+    const observado = [7, 8, 11, 16, 24, 33, 29, 22, 18, 14, 10, 8];
+    const persistencia = [4, 6, 8, 5, ...observado.slice(0, -antecedencia)];
+    const previsto = [6, 9, 12, 16, 20, 25, 28, 25, 20, 16, 12, 9];
+    const series = [
+      { valores: persistencia, cor: C.per, traco: [5, 4] },
+      { valores: previsto, cor: C.xgb, traco: [] },
+      { valores: observado, cor: C.obs, traco: [] }
+    ];
+    const max = Math.max(...series.flatMap(serie => serie.valores));
 
-    if (raw.cities.length !== EXPECTED_CITIES) {
-      throw new Error('O arquivo da demonstração deve conter dados dos 15 municípios.');
-    }
+    function desenharExemplo() {
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      if (!W || !H) return;
 
-    var codes = new Set();
-    var cities = raw.cities.map(function (c) {
-      var code = c && String(c.code);
-      if (!c || typeof c.name !== 'string' || !c.name.trim() || !/^\d{7}$/.test(code) || codes.has(code)) {
-        throw new Error('Município ausente, inválido ou duplicado em data.js.');
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const L = 12, R = W - 12, T = 13, B = H - 28;
+      const x = i => L + i * (R - L) / (observado.length - 1);
+      const y = valor => B - (valor / max) * (B - T);
+      const baseX = x(selecionada - antecedencia), alvoX = x(selecionada);
+
+      ctx.fillStyle = C.horizon;
+      ctx.fillRect(baseX, T, alvoX - baseX, B - T);
+
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = C.grid;
+      for (const linha of [T, (T + B) / 2, B]) {
+        ctx.beginPath();
+        ctx.moveTo(L, linha);
+        ctx.lineTo(R, linha);
+        ctx.stroke();
       }
-      codes.add(code);
 
-      var rows = [];
-      (Array.isArray(c.rows) ? c.rows : []).forEach(function (r) {
-        if (!Array.isArray(r)) return;
-        var origin = parseIsoUtc(r[0]);
-        if (!isFinite(origin)) return;
-        var target = origin + HORIZON_DAYS * DAY_MS; // soma exata em UTC
-        rows.push({
-          origin: origin,
-          target: target,
-          year: utcYear(target),
-          obs: toNum(r[1]),
-          pers: toNum(r[2]),
-          pred: toNum(r[3])
-        });
+      ctx.beginPath();
+      ctx.moveTo(alvoX, T);
+      ctx.lineTo(alvoX, B);
+      ctx.strokeStyle = C.sel;
+      ctx.stroke();
+
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      for (const { valores, cor, traco } of series) {
+        ctx.beginPath();
+        ctx.moveTo(x(0), y(valores[0]));
+        for (let i = 1; i < valores.length; i++) ctx.lineTo(x(i), y(valores[i]));
+        ctx.strokeStyle = cor;
+        ctx.setLineDash(traco);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const { valores, cor } of series) {
+        ctx.beginPath();
+        ctx.arc(alvoX, y(valores[selecionada]), 4, 0, 2 * Math.PI);
+        ctx.fillStyle = cor;
+        ctx.strokeStyle = "#fff";
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.fillStyle = C.tx;
+      ctx.textBaseline = "top";
+      ctx.textAlign = "center";
+      ctx.fillText("Semana selecionada", alvoX, B + 8);
+    }
+
+    desenharExemplo();
+    new ResizeObserver(desenharExemplo).observe(canvas);
+  }
+
+  function draw() {
+    const s = serie(), dpr = window.devicePixelRatio || 1;
+    const W = plot.clientWidth, H = plot.clientHeight;
+    if (!W || !H) return;
+    const largura = Math.round(W * dpr), altura = Math.round(H * dpr);
+    if (plot.width !== largura) plot.width = largura;
+    if (plot.height !== altura) plot.height = altura;
+    const g = plot.getContext("2d");
+    if (!g) return;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.font = "12px system-ui, sans-serif";
+    const seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+
+    // domínio Y inclui o zero e qualquer previsão negativa
+    const vals = s.flatMap(r => [r.obs, r.xgb, r.per]).filter(Number.isFinite);
+    const lo = Math.min(0, ...vals), hi = Math.max(1, ...vals);
+    const step = nice((hi - lo) / 5);
+    const y0 = Math.floor(lo / step) * step, y1 = Math.ceil(hi / step) * step;
+    const nT = Math.round((y1 - y0) / step);
+    const lab = k => { const v = y0 + k * step; return tk.format(Math.abs(v) < step / 1e6 ? 0 : v); };
+    const L = 10 + Math.max(g.measureText(lab(0)).width, g.measureText(lab(nT)).width), R = 14, T = 10, B = 30;
+
+    const t0 = s[0].t, span = s[s.length - 1].t - t0;
+    const X = tt => span ? L + (tt - t0) / span * (W - L - R) : L + (W - L - R) / 2;
+    const Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
+    xOf = X;
+
+    const sel = s[st.i], xs = X(sel.t);
+    const baseX = Math.max(L, X(ts(sel.base)));
+    g.fillStyle = C.horizon;
+    g.fillRect(baseX, T, Math.max(0, xs - baseX), H - T - B);
+
+    g.textAlign = "right"; g.textBaseline = "middle"; g.lineWidth = 1;
+    for (let k = 0; k <= nT; k++) {
+      const v = y0 + k * step, y = Math.round(Y(v)) + .5;
+      g.strokeStyle = Math.abs(v) < step / 1e6 ? C.zero : C.grid;
+      seg(L, y, W - R, y);
+      g.fillStyle = C.tx; g.fillText(lab(k), L - 6, y);
+    }
+
+    // rótulo de mês no primeiro ponto de cada mês (inclusive o primeiro registro), sem colisão
+    g.textAlign = "center"; g.textBaseline = "top"; g.strokeStyle = C.grid;
+    let last = -Infinity, prevM = -1;
+    s.forEach(r => {
+      const m = new Date(r.t).getUTCMonth();
+      if (m === prevM) return;
+      prevM = m;
+      const txt = mes.format(r.t).replace(".", ""), w = g.measureText(txt).width;
+      const cx = Math.min(Math.max(X(r.t), L + w / 2), W - R - w / 2);
+      if (cx - w / 2 < last + 8) return;
+      seg(X(r.t), H - B, X(r.t), H - B + 5);
+      g.fillStyle = C.tx; g.fillText(txt, cx, H - B + 9);
+      last = cx + w / 2;
+    });
+
+    g.strokeStyle = C.sel; g.globalAlpha = .35; seg(xs, T, xs, H - B); g.globalAlpha = 1;
+
+    [["per", C.per, [6, 5]], ["xgb", C.xgb, []], ["obs", C.obs, []]].forEach(([k, col, dash]) => {
+      g.strokeStyle = col; g.lineWidth = 2; g.setLineDash(dash); g.beginPath();
+      let on = false;
+      s.forEach(r => {
+        if (!Number.isFinite(r[k])) { on = false; return; }
+        on ? g.lineTo(X(r.t), Y(r[k])) : g.moveTo(X(r.t), Y(r[k]));
+        on = true;
       });
-      rows.sort(function (a, b) { return a.origin - b.origin; });
-      var invalidRows = rows.some(function (r, i) {
-        return ![r.obs, r.pers, r.pred].every(function (v) { return isNum(v) && v >= 0; }) ||
-          new Date(r.origin).getUTCDay() !== 0 || (i > 0 && r.origin - rows[i - 1].origin !== 7 * DAY_MS);
-      });
-      if (!Array.isArray(c.rows) || c.rows.length !== EXPECTED_WEEKS || rows.length !== EXPECTED_WEEKS || invalidRows) {
-        throw new Error('A série de ' + c.name + ' deve conter 244 semanas consecutivas com as três incidências.');
+      g.stroke(); g.setLineDash([]);
+    });
+
+    for (const k of ["per", "xgb", "obs"]) {
+      if (!Number.isFinite(sel[k])) continue;
+      const y = Y(sel[k]);
+      g.fillStyle = C[k];
+      g.strokeStyle = C.bg;
+      g.beginPath();
+      if (k === "per") {
+        g.moveTo(xs, y - 6); g.lineTo(xs + 6, y + 5); g.lineTo(xs - 6, y + 5);
+        g.closePath();
+      } else if (k === "xgb") {
+        g.rect(xs - 4.5, y - 4.5, 9, 9);
+      } else {
+        g.arc(xs, y, 4.5, 0, 2 * Math.PI);
       }
-      var years = [];
-      rows.forEach(function (r) { if (years.indexOf(r.year) < 0) years.push(r.year); });
-      years.sort(function (a, b) { return a - b; });
-
-      return {
-        name: String(c.name || 'Município sem nome'),
-        code: c.code === null || c.code === undefined ? '' : String(c.code),
-        key: normKey(c.name),
-        rows: rows,
-        years: years
-      };
-    });
-
-    cities.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt-BR'); });
-
-    return cities;
-  }
-
-  function currentCity() { return state.data[state.cityIdx]; }
-
-  function currentTarget() {
-    var r = state.rows[state.sel];
-    return r ? r.target : NaN;
-  }
-
-  function computeRows() {
-    var c = currentCity();
-    state.rows = state.year === 'all'
-      ? c.rows
-      : c.rows.filter(function (r) { return r.year === state.year; });
-  }
-
-  function nearestIndex(rows, t) {
-    if (!rows.length || !isFinite(t)) return 0;
-    var best = 0, bestD = Infinity;
-    for (var i = 0; i < rows.length; i++) {
-      var d = Math.abs(rows[i].target - t);
-      if (d < bestD) { bestD = d; best = i; }
-    }
-    return best;
-  }
-
-  function peakIndex(rows) {
-    var best = -1, bestV = -Infinity;
-    for (var i = 0; i < rows.length; i++) {
-      if (isNum(rows[i].obs) && rows[i].obs > bestV) { bestV = rows[i].obs; best = i; }
-    }
-    return best < 0 ? Math.max(0, rows.length - 1) : best;
-  }
-
-  function scopeLabel() {
-    return state.year === 'all' ? 'todos os anos' : String(state.year);
-  }
-
-  /* ---------- inicialização ---------- */
-
-  function cacheEls() {
-    [
-      ['city', 'city-select'], ['year', 'year-select'], ['range', 'week-range'],
-      ['prev', 'week-prev'], ['next', 'week-next'], ['weekOut', 'week-output'],
-      ['chart', 'chart'], ['chartTitle', 'chart-title'], ['live', 'live'],
-      ['dOrigin', 'd-origin'], ['dTarget', 'd-target'],
-      ['dObs', 'd-obs'], ['dPred', 'd-pred'], ['dPers', 'd-pers'],
-      ['error', 'data-error'], ['errorMsg', 'data-error-msg']
-    ].forEach(function (p) { els[p[0]] = byId(p[1]); });
-  }
-
-  function showError(msg) {
-    if (els.errorMsg) els.errorMsg.textContent = msg;
-    if (els.error) els.error.hidden = false;
-    document.body.classList.add('no-data');
-  }
-
-  function findDefaultCity() {
-    var cs = state.data;
-    for (var i = 0; i < cs.length; i++) {
-      if (cs[i].key === DEFAULT_CITY_KEY || cs[i].code.indexOf(DEFAULT_CITY_CODE_PREFIX) === 0) return i;
-    }
-    return 0;
-  }
-
-  function buildCitySelect() {
-    state.data.forEach(function (c, i) {
-      addOption(els.city, String(i), c.name);
-    });
-  }
-
-  function buildYearSelect() {
-    var c = currentCity();
-    var sel = els.year;
-    sel.textContent = '';
-    addOption(sel, 'all', 'Todos os anos');
-    c.years.forEach(function (year) {
-      addOption(sel, String(year), String(year));
-    });
-    sel.value = String(state.year);
-  }
-
-  /* ---------- ações (mantêm filtro, gráfico e valores coerentes) ---------- */
-
-  function setCity(idx) {
-    if (!state.data[idx] || idx === state.cityIdx) { syncFilters(); return; }
-    var t = currentTarget();
-    state.cityIdx = idx;
-    var c = currentCity();
-    if (state.year !== 'all' && c.years.indexOf(state.year) < 0) state.year = 'all';
-    buildYearSelect();
-    computeRows();
-    state.sel = nearestIndex(state.rows, t);
-    renderAll();
-  }
-
-  function setYear(y) {
-    var c = currentCity();
-    if (y !== 'all' && c.years.indexOf(y) < 0) y = 'all';
-    if (y === state.year) { syncFilters(); return; }
-    var t = currentTarget();
-    state.year = y;
-    computeRows();
-    state.sel = nearestIndex(state.rows, t);
-    renderAll();
-  }
-
-  function selectIndex(i) {
-    var n = state.rows.length;
-    if (!n) return;
-    i = Math.max(0, Math.min(n - 1, Math.round(i)));
-    if (i === state.sel) { syncWeekControls(); return; }
-    state.sel = i;
-    renderSelection();
-  }
-
-  /* ---------- renderização ---------- */
-
-  function syncFilters() {
-    els.city.value = String(state.cityIdx);
-    els.year.value = String(state.year);
-  }
-
-  function renderAll() {
-    syncFilters();
-    els.chartTitle.textContent = currentCity().name + ' · ' + scopeLabel();
-    renderSelection();
-  }
-
-  function renderSelection() {
-    syncWeekControls();
-    drawChart();
-    renderDetail();
-    announce();
-  }
-
-  function syncWeekControls() {
-    var n = state.rows.length;
-    var r = state.rows[state.sel];
-    els.range.max = String(Math.max(0, n - 1));
-    els.range.value = String(state.sel);
-    els.range.disabled = n <= 1;
-    if (r) {
-      els.weekOut.textContent = fmtDate(r.target) + ' · ' + (state.sel + 1) + ' de ' + n;
-      els.range.setAttribute('aria-valuetext', 'Semana-alvo ' + fmtDate(r.target) + ', origem ' + fmtDate(r.origin) + ', ' + (state.sel + 1) + ' de ' + n);
-    } else {
-      els.weekOut.textContent = 'Sem semanas neste recorte';
-      els.range.removeAttribute('aria-valuetext');
-    }
-    // aria-disabled em vez de disabled: o foco do teclado não se perde no fim da série.
-    els.prev.setAttribute('aria-disabled', String(state.sel <= 0));
-    els.next.setAttribute('aria-disabled', String(state.sel >= n - 1));
-  }
-
-  function renderDetail() {
-    var r = state.rows[state.sel];
-    els.dOrigin.textContent = r ? fmtDate(r.origin) : '—';
-    els.dTarget.textContent = r ? fmtDate(r.target) : '—';
-    els.dObs.textContent = r ? fmtNum(r.obs) : '—';
-    els.dPred.textContent = r ? fmtNum(r.pred) : '—';
-    els.dPers.textContent = r ? fmtNum(r.pers) : '—';
-  }
-
-  function announce() {
-    var a = document.activeElement;
-    if (a !== els.chart && a !== els.prev && a !== els.next) return; // o range já anuncia aria-valuetext
-    clearTimeout(announceTimer);
-    announceTimer = setTimeout(function () {
-      var r = state.rows[state.sel];
-      if (!r) return;
-      els.live.textContent = currentCity().name + ', alvo ' + fmtDate(r.target) + ', origem ' + fmtDate(r.origin) +
-        ': observado ' + fmtNum(r.obs) + '; XGBoost ' + fmtNum(r.pred) + '; persistência ' + fmtNum(r.pers) +
-        ' casos por 100 mil habitantes.';
-    }, 300);
-  }
-
-  /* ---------- gráfico ---------- */
-
-  function niceStep(span, count) {
-    var raw = span / Math.max(1, count);
-    var p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
-    var f = raw / p;
-    var nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
-    return nice * p;
-  }
-
-  function niceTicks(min, max, count) {
-    if (!(max > min)) max = min + 1; // série toda zerada: eixo 0–1
-    var step = niceStep(max - min, count);
-    var lo = Math.floor(min / step) * step;
-    var hi = Math.ceil(max / step) * step;
-    var out = [];
-    for (var k = Math.round(lo / step); k <= Math.round(hi / step); k++) out.push(k * step);
-    return out;
-  }
-
-  function linePath(rows, key, X, Y) {
-    var d = '', pen = false;
-    for (var i = 0; i < rows.length; i++) {
-      var v = rows[i][key];
-      if (!isNum(v)) { pen = false; continue; }
-      d += (pen ? 'L' : 'M') + X(rows[i].target).toFixed(1) + ',' + Y(v).toFixed(1);
-      pen = true;
-    }
-    return d;
-  }
-
-  function triangle(parent, cx, cy, r, cls) {
-    var pts = [
-      cx + ',' + (cy - r),
-      (cx + r * 0.95) + ',' + (cy + r * 0.75),
-      (cx - r * 0.95) + ',' + (cy + r * 0.75)
-    ].join(' ');
-    return svgEl('polygon', { points: pts, 'class': cls }, parent);
-  }
-
-  function xTicks(x0, x1, iw, narrow) {
-    var ticks = [];
-    var y0 = utcYear(x0), y1 = utcYear(x1);
-    var spanDays = (x1 - x0) / DAY_MS;
-    var y, mo, t;
-    if (spanDays > 500) {
-      for (y = y0; y <= y1; y++) {
-        t = Date.UTC(y, 0, 1);
-        if (t >= x0 && t <= x1) ticks.push({ t: t, label: String(y), major: true });
-        t = Date.UTC(y, 6, 1);
-        if (t >= x0 && t <= x1) ticks.push({ t: t, label: narrow ? '' : 'jul', major: false });
-      }
-    } else {
-      var step = iw < 420 ? 3 : iw < 720 ? 2 : 1;
-      for (y = y0; y <= y1; y++) {
-        for (mo = 0; mo < 12; mo++) {
-          t = Date.UTC(y, mo, 1);
-          if (t < x0 || t > x1) continue;
-          var show = mo % step === 0;
-          ticks.push({ t: t, label: show ? MONTHS[mo] + (mo === 0 ? ' ' + y : '') : '', major: mo === 0 });
-        }
-      }
-    }
-    return ticks;
-  }
-
-  function drawChart() {
-    var host = els.chart;
-    var rows = state.rows;
-    var city = currentCity();
-    var W = Math.max(260, Math.floor(host.clientWidth));
-    var H = Math.max(240, Math.floor(host.clientHeight));
-    var narrow = W < 560;
-    var m = { top: 42, right: narrow ? 12 : 24, bottom: 34, left: narrow ? 46 : 64 };
-    var iw = Math.max(10, W - m.left - m.right);
-    var ih = Math.max(10, H - m.top - m.bottom);
-
-    var svg = svgEl('svg', {
-      width: W, height: H, viewBox: '0 0 ' + W + ' ' + H,
-      role: 'img', 'aria-labelledby': 'chart-svg-title chart-svg-desc', focusable: 'false'
-    });
-    var titleEl = svgEl('title', { id: 'chart-svg-title' }, svg);
-    var descEl = svgEl('desc', { id: 'chart-svg-desc' }, svg);
-    titleEl.textContent = 'Incidência de dengue na semana-alvo: ' + city.name + ', ' + scopeLabel();
-
-    if (!rows.length) {
-      descEl.textContent = 'Sem semanas neste recorte.';
-      svgText(svg, W / 2, H / 2, 'Sem semanas neste recorte', 'empty-label', 'middle');
-      state.scale = null;
-      host.textContent = '';
-      host.appendChild(svg);
-      return;
-    }
-
-    var first = rows[0], last = rows[rows.length - 1];
-    // O eixo começa antes da ORIGEM da primeira semana do recorte:
-    // a faixa de 28 dias (origem → alvo) nunca é cortada, nem na primeira semana.
-    var x0 = first.origin - HALF_WEEK_MS;
-    var x1 = last.target + HALF_WEEK_MS;
-
-    var vmin = 0, vmax = 0;
-    rows.forEach(function (r) {
-      [r.obs, r.pred, r.pers].forEach(function (v) {
-        if (isNum(v)) { if (v > vmax) vmax = v; if (v < vmin) vmin = v; }
-      });
-    });
-    var yt = niceTicks(vmin, vmax * 1.04, narrow ? 4 : 6);
-    var yLo = yt[0], yHi = yt[yt.length - 1];
-
-    function X(t) { return m.left + (t - x0) / (x1 - x0) * iw; }
-    function Y(v) { return m.top + ih - (v - yLo) / (yHi - yLo) * ih; }
-    state.scale = { x0: x0, x1: x1, left: m.left, iw: iw };
-
-    // grade e eixos
-    var gGrid = svgEl('g', { 'class': 'grid-layer' }, svg);
-    xTicks(x0, x1, iw, narrow).forEach(function (tk) {
-      var x = X(tk.t);
-      svgEl('line', { x1: x, x2: x, y1: m.top, y2: m.top + ih, 'class': tk.major ? 'vgrid vgrid-major' : 'vgrid' }, gGrid);
-      if (tk.label) {
-        var anchor = x < m.left + 24 ? 'start' : x > m.left + iw - 24 ? 'end' : 'middle';
-        svgText(gGrid, x, m.top + ih + 22, tk.label, 'tick-label', anchor);
-      }
-    });
-    yt.forEach(function (v) {
-      var y = Y(v);
-      svgEl('line', { x1: m.left, x2: m.left + iw, y1: y, y2: y, 'class': Math.abs(v) < 1e-9 ? 'grid grid-zero' : 'grid' }, gGrid);
-      svgText(gGrid, m.left - 8, y + 4, nfAxis.format(Math.abs(v) < 1e-9 ? 0 : v), 'tick-label', 'end');
-    });
-
-    // faixa da semana selecionada (origem → alvo)
-    var s = rows[state.sel] || last;
-    var bx0 = X(s.origin), bx1 = X(s.target);
-    var gBand = svgEl('g', { 'class': 'band-layer' }, svg);
-    svgEl('rect', { x: bx0, y: m.top, width: Math.max(1, bx1 - bx0), height: ih, 'class': 'band' }, gBand);
-    svgEl('line', { x1: bx0, x2: bx0, y1: m.top, y2: m.top + ih, 'class': 'band-edge' }, gBand);
-    if (bx1 - bx0 >= 58) svgText(gBand, (bx0 + bx1) / 2, m.top + 16, '28 dias', 'band-label', 'middle');
-
-    // séries (observado por cima)
-    var gLines = svgEl('g', { 'class': 'line-layer' }, svg);
-    svgEl('path', { d: linePath(rows, 'pers', X, Y), 'class': 's-pers' }, gLines);
-    svgEl('path', { d: linePath(rows, 'pred', X, Y), 'class': 's-xgb' }, gLines);
-    svgEl('path', { d: linePath(rows, 'obs', X, Y), 'class': 's-obs' }, gLines);
-
-    // pico observado do recorte
-    var gAnn = svgEl('g', { 'class': 'annot-layer' }, svg);
-    var pi = peakIndex(rows);
-    var pk = rows[pi];
-    if (pk && isNum(pk.obs) && pk.obs > 0) {
-      var px = X(pk.target), py = Y(pk.obs);
-      svgEl('circle', { cx: px, cy: py, r: 10, 'class': 'peak-ring' }, gAnn);
-      var toLeft = px > m.left + iw * 0.6;
-      svgText(gAnn, toLeft ? px - 15 : px + 15, Math.max(m.top + 14, py + 5),
-        'pico observado ' + fmtNum(pk.obs), 'annot', toLeft ? 'end' : 'start');
-    }
-
-    // seleção: linha do alvo, persistência levada da origem ao alvo e marcadores
-    var gSel = svgEl('g', { 'class': 'sel-layer' }, svg);
-    svgEl('line', { x1: bx1, x2: bx1, y1: m.top, y2: m.top + ih, 'class': 'sel-line' }, gSel);
-    if (isNum(s.pers)) {
-      var yp = Y(s.pers);
-      svgEl('line', { x1: bx0, x2: bx1, y1: yp, y2: yp, 'class': 'carry' }, gSel);
-      triangle(gSel, bx0, yp, 6, 'm-origin');
-      triangle(gSel, bx1, yp, 7.5, 'm-pers');
-    }
-    if (isNum(s.pred)) {
-      var yx = Y(s.pred);
-      svgEl('rect', { x: bx1 - 6, y: yx - 6, width: 12, height: 12, 'class': 'm-xgb' }, gSel);
-    }
-    if (isNum(s.obs)) {
-      svgEl('circle', { cx: bx1, cy: Y(s.obs), r: 6.5, 'class': 'm-obs' }, gSel);
-    }
-    var lx = Math.min(Math.max(bx1, m.left + 58), m.left + iw - 58);
-    svgText(gSel, lx, m.top - 10, 'alvo ' + fmtDate(s.target), 'sel-label', 'middle');
-
-    descEl.textContent = rows.length + ' semanas-alvo de ' + fmtDate(first.target) + ' a ' + fmtDate(last.target) +
-      ', em casos por 100 mil habitantes. Linha contínua: observado/estimado InfoDengue; tracejada: XGBoost; pontilhada: persistência. ' +
-      (pk && isNum(pk.obs) ? 'Pico observado de ' + fmtNum(pk.obs) + ' em ' + fmtDate(pk.target) + '. ' : '') +
-      'Semana selecionada: origem ' + fmtDate(s.origin) + ', alvo ' + fmtDate(s.target) +
-      '; observado ' + fmtNum(s.obs) + ', XGBoost ' + fmtNum(s.pred) + ', persistência ' + fmtNum(s.pers) + '.';
-
-    host.textContent = '';
-    host.appendChild(svg);
-  }
-
-  function scheduleDraw() {
-    if (drawFrame) return;
-    drawFrame = window.requestAnimationFrame(function () {
-      drawFrame = 0;
-      if (state.data) drawChart();
-    });
-  }
-
-  function observeResize() {
-    if ('ResizeObserver' in window) {
-      var lastW = -1, lastH = -1;
-      new ResizeObserver(function (entries) {
-        var r = entries[0].contentRect;
-        var w = Math.round(r.width), hh = Math.round(r.height);
-        if (w !== lastW || hh !== lastH) { lastW = w; lastH = hh; scheduleDraw(); }
-      }).observe(els.chart);
-    } else {
-      window.addEventListener('resize', scheduleDraw);
+      g.fill();
+      g.stroke();
     }
   }
 
-  /* ---------- eventos ---------- */
+  const atual = () => serie()[st.i];
 
-  function pickAt(clientX) {
-    var sc = state.scale;
-    if (!sc || !state.rows.length) return;
-    var rect = els.chart.getBoundingClientRect();
-    var px = clientX - rect.left - els.chart.clientLeft;
-    var t = sc.x0 + (px - sc.left) / sc.iw * (sc.x1 - sc.x0);
-    selectIndex(nearestIndex(state.rows, t));
+  function selecionarSemana(indice) {
+    const proxima = Math.max(0, Math.min(serie().length - 1, indice));
+    if (st.i === proxima) return;
+    st.i = proxima;
+    render();
   }
 
-  function onChartKey(e) {
-    var n = state.rows.length;
-    if (!n) return;
-    var i = state.sel;
-    switch (e.key) {
-      case 'ArrowLeft': case 'ArrowDown': i -= 1; break;
-      case 'ArrowRight': case 'ArrowUp': i += 1; break;
-      case 'PageDown': i -= PAGE_STEP; break;
-      case 'PageUp': i += PAGE_STEP; break;
-      case 'Home': i = 0; break;
-      case 'End': i = n - 1; break;
-      default: return;
-    }
+  fCidade.addEventListener("change", () => setSel(+fCidade.value, st.ano, atual().t));
+  fAno.addEventListener("change", () => {
+    const d = new Date(atual().t), a = +fAno.value;
+    setSel(st.c, a, Date.UTC(a, d.getUTCMonth(), d.getUTCDate()));
+  });
+  fSemana.addEventListener("input", () => selecionarSemana(fSemana.valueAsNumber - 1));
+  semanaAnterior.addEventListener("click", () => selecionarSemana(st.i - 1));
+  semanaProxima.addEventListener("click", () => selecionarSemana(st.i + 1));
+
+  plot.addEventListener("click", e => {
+    const s = serie(), x = e.clientX - plot.getBoundingClientRect().left;
+    const indice = s.reduce((b, r, k) => Math.abs(xOf(r.t) - x) < Math.abs(xOf(s[b].t) - x) ? k : b, 0);
+    selecionarSemana(indice);
+  });
+  plot.addEventListener("keydown", e => {
+    const indice = {
+      ArrowLeft: st.i - 1, ArrowDown: st.i - 1,
+      ArrowRight: st.i + 1, ArrowUp: st.i + 1,
+      Home: 0, End: serie().length - 1
+    }[e.key];
+    if (indice === undefined) return;
     e.preventDefault();
-    selectIndex(i);
-  }
+    selecionarSemana(indice);
+  });
 
-  function bindEvents() {
-    els.city.addEventListener('change', function () { setCity(+els.city.value); });
-    els.year.addEventListener('change', function () {
-      var v = els.year.value;
-      setYear(v === 'all' ? 'all' : +v);
-    });
-    els.range.addEventListener('input', function () { selectIndex(+els.range.value); });
-    els.prev.addEventListener('click', function () {
-      if (els.prev.getAttribute('aria-disabled') === 'true') return;
-      selectIndex(state.sel - 1);
-    });
-    els.next.addEventListener('click', function () {
-      if (els.next.getAttribute('aria-disabled') === 'true') return;
-      selectIndex(state.sel + 1);
-    });
-
-    els.chart.addEventListener('keydown', onChartKey);
-    els.chart.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      state.dragging = true;
-      if (els.chart.setPointerCapture) {
-        try { els.chart.setPointerCapture(e.pointerId); } catch (err) { /* sem captura */ }
-      }
-      if (document.activeElement !== els.chart) {
-        try { els.chart.focus({ preventScroll: true }); } catch (err2) { els.chart.focus(); }
-      }
-      pickAt(e.clientX);
-    });
-    els.chart.addEventListener('pointermove', function (e) {
-      if (state.dragging) pickAt(e.clientX);
-    });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (type) {
-      els.chart.addEventListener(type, function () { state.dragging = false; });
-    });
-  }
-
-  function init() {
-    cacheEls();
-    var data;
-    try {
-      data = normalizeData(window.DENGUE_DATA);
-    } catch (err) {
-      showError(err && err.message ? err.message : 'Falha ao ler DENGUE_DATA.');
-      return;
-    }
-    state.data = data;
-
-    buildCitySelect();
-    state.cityIdx = findDefaultCity();
-    state.year = currentCity().years.indexOf(DEFAULT_YEAR) >= 0 ? DEFAULT_YEAR : 'all';
-    buildYearSelect();
-    computeRows();
-    state.sel = peakIndex(state.rows);
-
-    bindEvents();
-    renderAll();
-    observeResize();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  const ini = cities.findIndex(c => c.name.localeCompare(inicio.municipio, "pt-BR", { sensitivity: "base" }) === 0);
+  $("painel").hidden = false;
+  setSel(Math.max(0, ini), inicio.ano, inicio.alvo);
+  new ResizeObserver(draw).observe(plot);
 })();

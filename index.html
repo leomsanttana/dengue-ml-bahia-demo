@@ -18,7 +18,6 @@
     <ul>
       <li><a href="#metodo">Como funciona</a></li>
       <li><a href="#demo">Demonstração</a></li>
-      <li><a href="#validacao">Validação</a></li>
     </ul>
   </nav>
 </header>
@@ -121,6 +120,7 @@
               <span id="titulo" class="titulo"></span>
               <span class="unidade">Incidência semanal de dengue por 100 mil habitantes</span>
               <span class="unidade">XGBoost ampliado sem temperatura ou umidade · semente 42</span>
+              <span class="unidade"><a href="https://github.com/MateusJatoba/dengue-ML/blob/1ad84401d8893d37391094077745c36644fff31e/infodengue/data/processed/xgboost/previsoes_validacao_ampliado_sem_clima.csv">Dados do gráfico (CSV)</a></span>
             </span>
             <ul class="legenda" aria-label="Legenda do gráfico">
               <li><i class="ln obs" aria-hidden="true"></i>Observado</li>
@@ -169,32 +169,6 @@
     </section>
   </section>
 
-  <section class="bloco validacao" id="validacao" aria-labelledby="t-validacao">
-    <div class="val-grade">
-      <div class="val-texto">
-        <h2 id="t-validacao" class="titulo-sec">O que a validação mostrou</h2>
-        <p class="intro-sec">Em média, o XGBoost chegou mais perto da incidência observada do que a persistência, que usa o valor da semana-base como previsão. O MAE foi 4,10% menor no conjunto da validação, com melhora em 8 dos 15 municípios. O estudo selecionou essa variante com os resultados da própria validação.</p>
-      </div>
-
-      <figure class="comparacao vidro">
-        <figcaption>Erro absoluto médio (MAE) em casos por 100 mil habitantes. Valores menores indicam previsões mais próximas do observado.</figcaption>
-        <dl class="barras">
-          <div class="barra xgb"><dt>XGBoost</dt><dd><span class="traco" aria-hidden="true"></span><data value="11.17">11,17</data></dd></div>
-          <div class="barra per"><dt>Persistência</dt><dd><span class="traco" aria-hidden="true"></span><data value="11.65">11,65</data></dd></div>
-        </dl>
-      </figure>
-    </div>
-
-    <ul class="ressalvas">
-      <li>A comparação reúne 3.660 previsões de 30/01/2022 a 27/09/2026 do XGBoost ampliado sem temperatura ou umidade, semente 42. Consulte os <a href="https://github.com/MateusJatoba/dengue-ML/blob/1ad84401d8893d37391094077745c36644fff31e/infodengue/data/processed/xgboost/previsoes_validacao_ampliado_sem_clima.csv">dados do gráfico</a> e as <a href="https://github.com/MateusJatoba/dengue-ML/blob/1ad84401d8893d37391094077745c36644fff31e/infodengue/data/processed/xgboost/metricas_ampliado_sem_clima.csv">métricas originais</a>.</li>
-      <li>No pico de Vitória da Conquista, na semana de 31/03/2024, o modelo previu 555,8 casos por 100 mil habitantes. A incidência observada chegou a 1.044,3.</li>
-    </ul>
-
-    <details class="mais">
-      <summary>O que significa o erro absoluto médio?</summary>
-      <p>Para cada previsão, mede-se a distância até o valor observado. Por exemplo, prever 20 quando o observado é 30 dá um erro de 10 casos por 100 mil habitantes. O MAE é a média dessas distâncias.</p>
-    </details>
-  </section>
 </main>
 
 <script src="data.js"></script>

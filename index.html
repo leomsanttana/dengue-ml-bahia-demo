@@ -81,7 +81,7 @@
         </li>
         <li>
           <h3>Um único modelo para as 15 cidades</h3>
-          <p>O XGBoost foi treinado com os dados das 15 cidades entre 2015 e 2021. O modelo demonstrado usa incidência recente, indicadores epidemiológicos, município e calendário.</p>
+          <p>O XGBoost foi treinado com os dados das 15 cidades entre 2015 e 2021. A variante demonstrada usa incidência recente, indicadores epidemiológicos, município e calendário, sem incluir temperatura, umidade ou suas defasagens.</p>
         </li>
         <li>
           <h3>Da semana-base à previsão t+4</h3>
@@ -120,6 +120,7 @@
             <span class="cab">
               <span id="titulo" class="titulo"></span>
               <span class="unidade">Incidência semanal de dengue por 100 mil habitantes</span>
+              <span class="unidade">XGBoost ampliado sem temperatura ou umidade · semente 42</span>
             </span>
             <ul class="legenda" aria-label="Legenda do gráfico">
               <li><i class="ln obs" aria-hidden="true"></i>Observado</li>
@@ -172,7 +173,7 @@
     <div class="val-grade">
       <div class="val-texto">
         <h2 id="t-validacao" class="titulo-sec">O que a validação mostrou</h2>
-        <p class="intro-sec">Em média, o XGBoost chegou mais perto da incidência observada do que a persistência, que usa o valor da semana-base como previsão. A melhora foi pequena, de cerca de 4% no erro médio.</p>
+        <p class="intro-sec">Em média, o XGBoost chegou mais perto da incidência observada do que a persistência, que usa o valor da semana-base como previsão. O MAE foi 4,10% menor no conjunto da validação, com melhora em 8 dos 15 municípios. O estudo selecionou essa variante com os resultados da própria validação.</p>
       </div>
 
       <figure class="comparacao vidro">
@@ -185,7 +186,7 @@
     </div>
 
     <ul class="ressalvas">
-      <li>A comparação reúne 3.660 previsões para semanas de 2022 a 2026, após o período de treinamento.</li>
+      <li>A comparação reúne 3.660 previsões de 30/01/2022 a 27/09/2026 do XGBoost ampliado sem temperatura ou umidade, semente 42. Consulte os <a href="https://github.com/MateusJatoba/dengue-ML/blob/1ad84401d8893d37391094077745c36644fff31e/infodengue/data/processed/xgboost/previsoes_validacao_ampliado_sem_clima.csv">dados do gráfico</a> e as <a href="https://github.com/MateusJatoba/dengue-ML/blob/1ad84401d8893d37391094077745c36644fff31e/infodengue/data/processed/xgboost/metricas_ampliado_sem_clima.csv">métricas originais</a>.</li>
       <li>No pico de Vitória da Conquista, na semana de 31/03/2024, o modelo previu 555,8 casos por 100 mil habitantes. A incidência observada chegou a 1.044,3.</li>
     </ul>
 

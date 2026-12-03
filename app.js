@@ -213,13 +213,14 @@
     const lab = k => { const v = y0 + k * step; return tk.format(Math.abs(v) < step / 1e6 ? 0 : v); };
     const L = 10 + Math.max(g.measureText(lab(0)).width, g.measureText(lab(nT)).width), R = 14, T = 10, B = 30;
 
-    const t0 = s[0].t, span = s[s.length - 1].t - t0;
+    const t0 = Math.min(s[0].t, ts(s[0].base));
+    const span = s[s.length - 1].t - t0;
     const X = tt => span ? L + (tt - t0) / span * (W - L - R) : L + (W - L - R) / 2;
     const Y = v => T + (y1 - v) / (y1 - y0) * (H - T - B);
     xOf = X;
 
     const sel = s[st.i], xs = X(sel.t);
-    const baseX = Math.max(L, X(ts(sel.base)));
+    const baseX = X(ts(sel.base));
     g.fillStyle = C.horizon;
     g.fillRect(baseX, T, Math.max(0, xs - baseX), H - T - B);
 
